@@ -1,0 +1,32 @@
+# Dependencies & Virtual Environments
+node_modules/
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Build & Framework Caches
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment Variables & Databases
+.env
+.env.local
+.env.*.local
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs & OS
+*.log
+logs/
+.DS_Store
+Thumbs.db

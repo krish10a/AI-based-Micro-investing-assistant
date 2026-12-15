@@ -1,0 +1,32 @@
+[
+  {
+    "timestamp": "2026-12-15T12:07:37Z",
+    "request_id": "76e7f58d-f597-454f-b73d-e1b52b6eb58c",
+    "event_type": "prediction",
+    "data": {
+      "user_input_hash": 5868161257186910687,
+      "features": [],
+      "cluster_id": 0,
+      "segment": "High-Surplus Builder",
+      "confidence": 0.836,
+      "guardrails_triggered": [
+        "liquidity_insufficient"
+      ]
+    }
+  },
+  {
+    "timestamp": "2026-12-15T12:07:37Z",
+    "request_id": "bff85952-7832-4856-808b-17daed0335e9",
+    "event_type": "prediction",
+    "data": {
+      "user_input_hash": 5868161257186910687,
+      "features": [],
+      "cluster_id": 0,
+      "segment": "High-Surplus Builder",
+      "confidence": 0.836,
+      "guardrails_triggered": [
+        "liquidity_insufficient"
+      ]
+    }
+  }
+]
