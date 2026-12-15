@@ -6,7 +6,7 @@ The **AI-Based Micro-Investing Assistant** (**Aura AI**) is a full-stack financi
 
 The system combines:
 1. **Unsupervised Machine Learning (K-Means Clustering)**: Trained on 20,000 samples from the *Indian Personal Finance and Spending Habits* dataset to segment behavioral cash-flow profiles (`Financially Stressed`, `Cautious Saver`, `Investment Ready`, silhouette score `0.5442`).
-2. **Deterministic Financial Diagnostics & Guardrails**: A 5-tier health and runway engine (`Crisis`, `Debt-Stressed`, `Vulnerable`, `Balanced`, `Growth-Ready`), emergency-fund sizing rules, and SEBI-compliant policy guardrails that block speculative stock tips or guaranteed return promises.
+2. **Deterministic Financial Diagnostics & Guardrails**: A 5-tier health and runway engine (`Financially Stressed`, `Cash-Flow Tight`, `Stable Builder`, `High-Surplus Builder`, `Wealth Accelerator`), emergency-fund sizing rules, and SEBI-compliant policy guardrails that block speculative stock tips or guaranteed return promises.
 3. **Resilient Multi-Model NVIDIA NIM Advisory Layer**: OpenAI-compatible NVIDIA NIM reasoning integration using a verified 5-model fallback pool (`nvidia/nemotron-3.5-lightning-30b-a3b` primary), circuit-breaker cooldowns, and deterministic template fallbacks when upstream APIs are unreachable.
 4. **Canonical Financial State & Full-Stack Web UI**: Next.js 16 + React 19 dashboard, Recharts analytics, interactive Three.js landing page, goal progress tracking, SIP projections, PDF/CSV exports, and contextual AI chat.
 
@@ -74,9 +74,8 @@ micro investing/
 │   │   │   ├── profile/page.tsx    # Investor profile & KYC details editor
 │   │   │   └── settings/page.tsx   # Notification, security, theme & language preferences
 │   │   ├── (auth)/                 # Authentication & onboarding routes
-│   │   │   ├── login/page.tsx
-│   │   │   ├── onboarding/page.tsx # 3-step cash-flow onboarding + Indian earner presets
-│   │   │   └── signup/page.tsx
+│   │   │   ├── login/page.tsx      # Email/password login + "Join now" inline sign-up
+│   │   │   └── onboarding/page.tsx # 3-step cash-flow onboarding + Indian earner presets
 │   │   ├── globals.css             # Tailwind v4 theme tokens & shimmer keyframes
 │   │   ├── layout.tsx
 │   │   └── page.tsx                # Interactive Three.js landing page
@@ -114,28 +113,60 @@ FastAPI Backend (Port 8001)
    │     FinancialDiagnosis (5-tier state + 6-month runway) ─▶ GoalAllocation + SIP ────────┤
    │                                                                                         ▼
    └── Persistence & Advisory:
-         ├── SQLAlchemy + SQLite (users, financial_profiles, goals, sips, transactions)
+         ├── SQLAlchemy + SQLite (users, financial_profiles, goals, goal_progress, goal_templates)
          └── NIMFallbackService (5 verified reasoning models + 5m cooldown) + PolicyGuardrails
 ```
 
 ### Hybrid Decision Flow
 1. **Onboarding & Canonical Snapshot**: User completes `/onboarding` (either manual cash flow or one of three positive-surplus Indian presets: `Student` ₹15,000/mo, `Working Professional` ₹50,000/mo, `Good Earner` ₹1,50,000/mo). Backend stores the profile in SQLite (`financial_profiles`) and flags `is_onboarded = True`.
 2. **Feature Engineering & ML Segmentation**: `utils/feature_engineering.py` computes `Savings_Ratio`, `Expense_Ratio`, essential/discretionary/fixed-obligation ratios, and dependency burden. The `ClusteringPipeline` imputes and robustly scales `["Savings_Ratio", "Expense_Ratio"]` to assign one of 3 trained K-Means clusters (`Financially Stressed`, `Cautious Saver`, `Investment Ready`).
-3. **Health Diagnosis & Liquidity Gate**: `utils/financial_diagnosis.py` and `utils/liquidity_rules.py` evaluate emergency runway and debt load, capping speculative allocation when liquidity is under 3–6 months of essential expenses.
-4. **Conversational Advisory (`POST /api/v1/chat`)**: Pulls the authenticated user's real DB profile, financial snapshot, and goals, runs SEBI/policy guardrails (`utils/policy_guardrails.py`), queries NVIDIA NIM (`max_tokens >= 1024` with `content` + `reasoning_content` extraction), and falls back across healthy models or structured deterministic advice if all external endpoints degrade.
+3. **Health Diagnosis & Liquidity Gate**: `utils/financial_diagnosis.py` (`FinancialState`: `Financially Stressed`, `Cash-Flow Tight`, `Stable Builder`, `High-Surplus Builder`, `Wealth Accelerator`) and `utils/liquidity_rules.py` evaluate emergency runway and debt load, capping speculative allocation when liquidity is under 3–6 months of essential expenses.
+4. **Conversational Advisory (`POST /api/v1/chat`)**: Pulls the authenticated user's real DB profile, financial snapshot, and goals, runs SEBI/policy guardrails (`utils/policy_guardrails.py`), queries NVIDIA NIM (`max_tokens >= 2048` with `chat_template_kwargs: {"enable_thinking": False}` on `nvidia/*` models and strict `msg.get("content")` extraction), and falls back across healthy models or structured deterministic advice if all external endpoints degrade.
 
 ---
 
-## 4. Machine Learning Pipeline
+## 4. Machine Learning Model & Empirical Evaluation
 
-- **Training Dataset**: `Indian Personal Finance and Spending Habits` (`n_samples = 20,000`).
-- **Features Used**: `Savings_Ratio`, `Expense_Ratio`.
-- **Preprocessing**: `SimpleImputer(strategy="median")` + `RobustScaler()` (fitted on `X.values` to avoid feature-name mismatch warnings during inference).
-- **Clustering**: `KMeans(n_clusters=3, n_init=10)` achieving a verified **Silhouette Score of `0.5442`**.
-- **Segment Mapping (`backend/artifacts/segment_map.json`)**:
-  - `Financially Stressed`: *Debt Management & Stabilization* (`multiplier: 0.0`, build emergency buffer first)
-  - `Cautious Saver`: *Conservative SIP (Index / Liquid Funds)* (`multiplier: 0.2`)
-  - `Investment Ready`: *Moderate-to-Aggressive SIP* (`multiplier: 0.4`)
+### 4.1 Model Architecture & Preprocessing Pipeline
+- **Task**: Unsupervised behavioral investor segmentation + hybrid rule-based override engine (`backend/models/ml_pipeline.py`, `backend/scripts/train_model.py`).
+- **Algorithm**: `sklearn.cluster.KMeans(n_clusters=3, random_state=42, n_init=10, max_iter=300)` — converged in `5` iterations.
+- **Training Dataset**: *Indian Personal Finance and Spending Habits* (`shriyashjagtap/indian-personal-finance-and-spending-habits`, **`n_samples = 20,000`**).
+- **Engineered Input Features (`backend/artifacts/feature_order.json`)**:
+  1. `Savings_Ratio = (Income - Total_Expenses) / (Income + 1e-9)` (clipped to `[-1.0, 1.5]`)
+  2. `Expense_Ratio = Total_Expenses / (Income + 1e-9)` (clipped to `[0.0, 1.5]`)
+- **Preprocessing**:
+  - `SimpleImputer(strategy="median")` — learned medians: `Savings_Ratio = 0.2649`, `Expense_Ratio = 0.7351`.
+  - `RobustScaler()` — learned centers `[0.2649, 0.7351]` and IQR scales `[0.1380, 0.1380]` (robust to extreme high-income/spending outliers). Fitted on `X.values` so inference avoids feature-name mismatch warnings.
+
+### 4.2 Cluster Evaluation Metrics (`backend/artifacts/cluster_evaluation.json` & `metadata.json`)
+
+Multi-$k$ empirical sweep across $k = 2 \dots 6$ on the 20,000 scaled samples:
+
+| $k$ (Clusters) | Silhouette Score | Inertia (WCSS) | Notes |
+|---|---|---|---|
+| `k = 2` | `0.5940` | `6320.23` | Empirical max-silhouette split on 2 collinear ratios |
+| **`k = 3` (Production)** | **`0.5442`** | **`3389.31`** | **Selected for 3 actionable investor personas; 46.4% inertia drop vs $k=2$** |
+| `k = 4` | `0.5438` | `1941.18` | Marginal silhouette drop (`-0.0004`) |
+| `k = 5` | `0.5248` | `1336.23` | Over-fragmented middle tier |
+| `k = 6` | `0.5240` | `948.08` | Diminishing returns |
+
+- **Stability Analysis (`ClusterEvaluator.analyze_stability`, 10 random seeds)**: Mean silhouette = `0.5940`, standard deviation = `5.43e-6` (evaluated at `optimal_k = 2` across 10 seeds, confirming near-zero seed variance).
+- **Diagnostic Split (at `optimal_k = 2`)**: `Cluster 0` (`n = 11,141`, higher savings) vs `Cluster 1` (`n = 8,859`, financially strained).
+
+### 4.3 Production 3-Cluster Centroids & Segment Mapping (`segment_map.json`)
+
+| Cluster ID | Segment Name | Raw Centroid (`Savings_Ratio`, `Expense_Ratio`) | Recommended Plan | Investment Appetite & Multiplier |
+|---|---|---|---|---|
+| `1` | `Financially Stressed` | `10.74%` savings / `89.26%` expenses | Debt Management & Stabilization | Zero (`0.0` multiplier; build emergency fund) |
+| `2` | `Cautious Saver` | `22.82%` savings / `77.18%` expenses | Conservative SIP (Index / Liquid Funds) | Low-to-Medium (`0.2` multiplier) |
+| `0` | `Investment Ready` | `34.56%` savings / `65.44%` expenses | Moderate-to-Aggressive SIP | High (`0.4` multiplier) |
+
+### 4.4 Hybrid Rule Overrides & 5-Tier Financial Diagnosis
+- **Rule Overrides (`MicroInvestmentAssistant._apply_rule_overrides`)**:
+  - `Wealth Accelerator`: `income >= ₹5,00,000` and `savings_ratio >= 80%` (cap multiplier `0.85`).
+  - `Aggressive Growth`: `income >= ₹5,00,000` and `savings_ratio >= 50%` (cap multiplier `0.70`).
+  - `Balanced Builder`: `income >= ₹2,50,000` and `savings_ratio >= 40%` (cap multiplier `0.55`).
+- **5-Tier Health Diagnosis (`utils/financial_diagnosis.py`)**: Assigns `Financially Stressed`, `Cash-Flow Tight`, `Stable Builder`, `High-Surplus Builder`, or `Wealth Accelerator` along with a 0–100 financial health score and emergency-runway alerts.
 
 ---
 
@@ -165,9 +196,8 @@ Persisted in `backend/micro_invest.db` (excluded from git tracking via `.gitigno
 | `users` | Auth credentials (`bcrypt` hash), identity metadata, `kyc_verified`, `is_onboarded`, `is_active` |
 | `financial_profiles` | Monthly income, expenses, savings rate, ML segment, risk tolerance, full JSON cash-flow snapshot |
 | `goals` | Financial goal targets, `current_amount`, suggested SIP, `timeline_months`, `target_date`, `priority`, `category`, `status`, `achieved` |
+| `goal_progress` | Immutable per-contribution audit trail (`amount_added`, `previous_amount`, `new_amount`, completion %) linked to `goals` |
 | `goal_templates` | Pre-seeded default templates initialized automatically via `init_db()` |
-| `sip_plans` | Recurring SIP schedules linked to user & asset allocations |
-| `transactions` | Historical contribution and portfolio transaction records |
 
 ---
 
